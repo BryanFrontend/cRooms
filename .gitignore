@@ -1,0 +1,31 @@
+# secrets
+.env
+*.key
+
+# python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# generated at runtime
+transcripts/*.jsonl
+transcripts/*.md
+!transcripts/.gitkeep
+crooms.config.toml
+
+# os cruft
+.DS_Store
+Thumbs.db
+
+# editors
+.vscode/
+.idea/
+*.swp

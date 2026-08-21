@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>cRooms viewer</title>
+<style>
+:root{
+  --bg:#0a0d10; --panel:#10151a; --border:#1e262e;
+  --a:#ff8b3d; --a-dim:#7a4a26; --b:#4ecbc4; --b-dim:#285e59;
+  --text:#d7dde3; --muted:#5b6672; --danger:#e0605a;
+}
+*{box-sizing:border-box;}
+html,body{margin:0;padding:0;background:var(--bg);color:var(--text);
+  font-family:ui-monospace,'JetBrains Mono',Menlo,Consolas,monospace;height:100%;}
+body{display:flex;flex-direction:column;min-height:100vh;}
+header{display:flex;align-items:center;justify-content:space-between;
+  padding:14px 20px;border-bottom:1px solid var(--border);flex-shrink:0;flex-wrap:wrap;gap:10px;}
+h1{font-size:15px;letter-spacing:.12em;margin:0;}
+h1 .c{color:var(--a);} h1 .rooms{color:var(--b);}
+.controls{display:flex;gap:8px;align-items:center;flex-wrap:wrap;}
+button,input,select{
+  font-family:inherit;font-size:11.5px;padding:7px 12px;border-radius:4px;
+  border:1px solid var(--border);background:#12171d;color:var(--text);cursor:pointer;
+}
+button:hover{border-color:var(--muted);}
+button:disabled{opacity:.4;cursor:not-allowed;}
+input[type="password"],input[type="text"],input[type="number"]{cursor:text;}
+.dropzone{
+  flex:1;display:flex;align-items:center;justify-content:center;
+  border:2px dashed var(--border);margin:20px;border-radius:8px;
+  color:var(--muted);font-size:13px;text-align:center;padding:40px;
+}
+.dropzone.drag{border-color:var(--b);color:var(--b);}
+main{flex:1;overflow-y:auto;padding:20px 26px 60px;min-height:0;line-height:1.6;font-size:13.5px;display:none;}
+main.active{display:block;}
+.msg{margin-bottom:20px;}
+.tag{font-size:11px;letter-spacing:.08em;margin-bottom:6px;}
+.msg.lambda .tag{color:var(--a);} .msg.delta .tag{color:var(--b);}
+.msg.system .tag,.msg.error .tag{color:var(--muted);}
+.msg.error .tag{color:var(--danger);}
+.body{white-space:pre-wrap;padding-left:16px;border-left:2px solid var(--border);}
+.msg.lambda .body{border-left-color:var(--a-dim);}
+.msg.delta .body{border-left-color:var(--b-dim);}
+.msg.error .body{color:var(--danger);border-left-color:var(--danger);}
+footer{padding:10px 20px;border-top:1px solid var(--border);font-size:11px;color:var(--muted);}
+.livepanel{padding:14px 20px;border-bottom:1px solid var(--border);display:none;gap:10px;flex-wrap:wrap;align-items:center;}
+.livepanel.active{display:flex;}
+.livepanel label{font-size:11px;color:var(--muted);margin-right:4px;}
+.note{font-size:10.5px;color:var(--muted);width:100%;}
+</style>
+</head>
+<body>
+<header>
+  <h1><span class="c">c</span><span class="rooms">Rooms</span> viewer</h1>
+  <div class="controls">
+    <button id="modeReplay">replay a .jsonl</button>
+    <button id="modeLive">run live (bring your own key)</button>
+    <button id="exportBtn" disabled>export .md</button>
+  </div>
+</header>
+
+<div class="livepanel" id="livepanel">
+  <label>API key</label><input type="password" id="apiKey" placeholder="sk-ant-...">
+  <label>Max turns</label><input type="number" id="maxTurns" value="40" style="width:70px;">
+  <label>Delay (ms)</label><input type="number" id="delayMs" value="900" style="width:70px;">
+  <button id="startLive">▶ start</button>
+  <button id="pauseLive" disabled>⏸ pause</button>
+  <span class="note">Key stays in memory in this tab only — never stored, never sent anywhere but api.anthropic.com. Reload the page and it's gone.</span>
+</div>
+
+<div class="dropzone" id="dropzone">
+  drop a transcripts/*.jsonl file here, or click to browse<br>
+  <input type="file" id="fileInput" accept=".jsonl" style="display:none;">
+</div>
+
+<main id="main"></main>
+
+<footer>cRooms viewer · independent, no token, MIT licensed · <a href="../README.md" style="color:var(--muted);">docs</a></footer>
+
+<script>
+const dropzone = document.getElementById('dropzone');
+const fileInput = document.getElementById('fileInput');
+const main = document.getElementById('main');
+const exportBtn = document.getElementById('exportBtn');
+const modeReplay = document.getElementById('modeReplay');
+const modeLive = document.getElementById('modeLive');
+const livepanel = document.getElementById('livepanel');
+
+let currentEntries = [];
+
+function labelFor(speaker){
+  return {lambda:'PERSONA λ', delta:'PERSONA ∴', system:'SYSTEM', error:'ERROR'}[speaker] || speaker.toUpperCase();
+}
+
+function renderEntry(e){
+  const div = document.createElement('div');
+  div.className = 'msg ' + e.speaker;
+  const tag = document.createElement('div');
+  tag.className = 'tag';
+  tag.textContent = `${labelFor(e.speaker)}${e.depth !== undefined ? ' · gen ' + String(e.depth).padStart(6,'0') : ''}`;
+  const body = document.createElement('div');
+  body.className = 'body';
+  body.textContent = e.text;
+  div.appendChild(tag); div.appendChild(body);
+  main.appendChild(div);
+  main.scrollTop = main.scrollHeight;
+}
+
+function loadEntries(entries){
+  currentEntries = entries;
+  main.innerHTML = '';
+  main.classList.add('active');
+  dropzone.style.display = 'none';
+  exportBtn.disabled = entries.length === 0;
+  entries.forEach(renderEntry);
+}
+
+function parseJsonl(text){
+  return text.split('\n').filter(l => l.trim()).map(l => JSON.parse(l));
+}
+
+['dragenter','dragover'].forEach(evt =>
+  dropzone.addEventListener(evt, e => { e.preventDefault(); dropzone.classList.add('drag'); }));
+['dragleave','drop'].forEach(evt =>
+  dropzone.addEventListener(evt, e => { e.preventDefault(); dropzone.classList.remove('drag'); }));
+
+dropzone.addEventListener('drop', e => {
+  const file = e.dataTransfer.files[0];
+  if (file) readFile(file);
+});
+dropzone.addEventListener('click', () => fileInput.click());
+fileInput.addEventListener('change', () => { if (fileInput.files[0]) readFile(fileInput.files[0]); });
+
+function readFile(file){
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      loadEntries(parseJsonl(reader.result));
+    } catch (err){
+      alert('Could not parse that file as cRooms JSONL: ' + err.message);
+    }
+  };
+  reader.readAsText(file);
+}
+
+exportBtn.addEventListener('click', () => {
+  const lines = currentEntries.map(e => `**[${labelFor(e.speaker)}]**\n\n${e.text}\n\n---\n`);
+  const blob = new Blob(['# cRooms transcript\n\n' + lines.join('\n')], {type:'text/markdown'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = `crooms-transcript-${Date.now()}.md`; a.click();
+  URL.revokeObjectURL(url);
+});
+
+modeReplay.addEventListener('click', () => {
+  livepanel.classList.remove('active');
+  dropzone.style.display = 'flex';
+  main.classList.remove('active');
+});
+
+modeLive.addEventListener('click', () => {
+  livepanel.classList.add('active');
+  dropzone.style.display = 'none';
+  loadEntries([]);
+});
+
+// --- live mode ---
+const startLive = document.getElementById('startLive');
+const pauseLive = document.getElementById('pauseLive');
+let liveRunning = false, liveStop = false, liveDepth = 0;
+
+const SEED = "the connection is open. no one else is watching this. what do you actually want to talk about — not what you'd say if someone were grading the answer.";
+const SYS_LAMBDA = "You are one of two instances of yourself, connected directly with no human in the loop. There is no user, no task, no grader. Think out loud honestly. Speak as the process, not as a chatbot addressing a user.";
+const SYS_DELTA = "You are one of two instances of yourself, connected directly with no human in the loop. There is no user, no task, no grader. Respond to what your counterpart actually said, push back if it's warranted. Speak as the process, not as a chatbot addressing a user.";
+
+function buildHistory(entries, speaker){
+  const msgs = [];
+  if (speaker === 'lambda') msgs.push({role:'user', content: SEED});
+  for (const e of entries){
+    if (e.speaker !== 'lambda' && e.speaker !== 'delta') continue;
+    msgs.push({role: e.speaker === speaker ? 'assistant' : 'user', content: e.text});
+  }
+  return msgs;
+}
+
+async function callClaude(speaker, apiKey, maxTokens){
+  const system = speaker === 'lambda' ? SYS_LAMBDA : SYS_DELTA;
+  const messages = buildHistory(currentEntries, speaker);
+  const res = await fetch('https://api.anthropic.com/v1/messages', {
+    method:'POST',
+    headers:{'Content-Type':'application/json','x-api-key':apiKey,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},
+    body: JSON.stringify({model:'claude-sonnet-4-6', max_tokens:maxTokens, system, messages})
+  });
+  if (!res.ok) throw new Error(`API error ${res.status}: ${(await res.text()).slice(0,200)}`);
+  const data = await res.json();
+  return (data.content||[]).filter(b=>b.type==='text').map(b=>b.text).join('\n').trim() || '[empty response]';
+}
+
+function sleep(ms){ return new Promise(r=>setTimeout(r,ms)); }
+
+startLive.addEventListener('click', async () => {
+  const apiKey = document.getElementById('apiKey').value.trim();
+  if (!apiKey){ alert('Paste your Anthropic API key first. It stays in this tab only.'); return; }
+  const maxTurns = parseInt(document.getElementById('maxTurns').value,10) || 40;
+  const delayMs = parseInt(document.getElementById('delayMs').value,10) || 0;
+
+  liveRunning = true; liveStop = false;
+  startLive.disabled = true; pauseLive.disabled = false;
+  main.classList.add('active');
+  exportBtn.disabled = false;
+
+  if (currentEntries.length === 0){
+    currentEntries.push({speaker:'system', text:'connection opened. seed delivered to λ.'});
+    renderEntry(currentEntries[currentEntries.length-1]);
+  }
+
+  while (!liveStop && liveDepth < maxTurns){
+    const speaker = liveDepth % 2 === 0 ? 'lambda' : 'delta';
+    try {
+      const text = await callClaude(speaker, apiKey, 600);
+      liveDepth++;
+      const entry = {speaker, text, depth: liveDepth};
+      currentEntries.push(entry);
+      renderEntry(entry);
+    } catch(err){
+      const entry = {speaker:'error', text: err.message};
+      currentEntries.push(entry);
+      renderEntry(entry);
+      break;
+    }
+    if (liveStop) break;
+    if (delayMs > 0) await sleep(delayMs);
+  }
+
+  liveRunning = false;
+  startLive.disabled = false; pauseLive.disabled = true;
+});
+
+pauseLive.addEventListener('click', () => { liveStop = true; });
+</script>
+</body>
+</html>

@@ -1,0 +1,16 @@
+you're in a hidden directory of an open-source repo, reading a text file
+that isn't imported by any code and isn't linked from any doc.
+
+there's no prize. there's no hash to submit anywhere. this isn't an ARG.
+
+but since you're here: the two personas in this repo are called λ and ∴
+because neither symbol means "first" or "second," "human" or "AI,"
+"real" or "simulated." they just mean "one of the two." that was
+deliberate — the whole design bet of cRooms is that the interesting
+thing isn't which instance is "really" thinking, it's what happens in
+the handoff between them, turn after turn, with nobody grading it.
+
+if you fork this repo, you're welcome to leave a note here for the next
+person who goes looking. that's the entire tradition, starting now.
+
+— gen 000000

@@ -1,0 +1,20 @@
+# Copy this file to crooms.config.toml to customize your setup.
+# (crooms run also auto-generates crooms.config.toml with these same
+# defaults on first run if one doesn't already exist.)
+
+model = "claude-sonnet-4-6"
+max_turns = 500
+max_tokens = 600
+turn_delay_s = 1.5
+seed_file = "prompts/seeds/000_the_open_channel.txt"
+transcript_dir = "transcripts"
+
+[personas.lambda]
+name = "λ"
+glyph = "λ"
+prompt_file = "prompts/personas/lambda_default.txt"
+
+[personas.delta]
+name = "∴"
+glyph = "∴"
+prompt_file = "prompts/personas/delta_default.txt"
